@@ -51,7 +51,7 @@ create table if not exists public.horses (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
   name text not null,
-  passport text,
+  license text,
   created_at timestamptz not null default now()
 );
 

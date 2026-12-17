@@ -1,6 +1,14 @@
 export type Role = "owner" | "admin" | "scorer";
 export type ClassStatus = "scheduled" | "live" | "finished";
-export type ResultStatus = "pending" | "ok" | "dns" | "ret" | "eli";
+export type ResultStatus =
+  | "pending"
+  | "ok"
+  | "dns"
+  | "ret"
+  | "eli"
+  | "no_compite"
+  | "fuera_de_premio";
+export type EntryKind = "pair" | "pause";
 export type LedgerKind = "charge" | "payment";
 
 export type Organization = {
@@ -43,7 +51,7 @@ export type Horse = {
   id: string;
   organization_id: string;
   name: string;
-  passport?: string;
+  license?: string;
 };
 
 export type Show = {
@@ -72,7 +80,10 @@ export type Class = {
   name: string;
   height_cm?: number;
   scheduled_at?: string;
+  /** Sale en el programa público. */
   is_published: boolean;
+  /** Se puede abrir el detalle (orden / resultados). Opcional en DB actual. */
+  orders_published?: boolean;
   status: ClassStatus;
   sort_order: number;
 };
@@ -80,20 +91,47 @@ export type Class = {
 export type Entry = {
   id: string;
   class_id: string;
-  athlete_id: string;
-  horse_id: string;
+  kind?: EntryKind;
+  athlete_id: string | null;
+  horse_id: string | null;
   club_id: string | null;
   start_order: number;
-  bib: number | null;
+  /** Duración de pausa de orden en segundos (solo kind=pause). */
+  pause_seconds?: number;
+  /** @deprecated Compatibilidad datos antiguos. */
+  bib?: number | null;
+};
+
+export type ImpulsoMark = {
+  id: string;
+  at: number;
+};
+
+export type ImpulsoPausa = {
+  id: string;
+  from: number;
+  to: number | null;
+};
+
+/** JSON del cronómetro (inicios/finales/pausas de reloj). */
+export type Impulsos = {
+  inicio: ImpulsoMark[];
+  final: ImpulsoMark[];
+  selInicio: string | null;
+  selFinal: string | null;
+  pausas: ImpulsoPausa[];
 };
 
 export type Result = {
   id: string;
   entry_id: string;
   faults: number;
+  /** Tiempo de pista canónico en segundos (3 decimales). */
   time_seconds: number | null;
+  /** Ya no se persiste; la clasificación es derivada. */
   rank: number | null;
   status: ResultStatus;
+  impulsos: Impulsos | null;
   updated_at: string;
 };
 

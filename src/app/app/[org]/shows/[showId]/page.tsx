@@ -1,112 +1,373 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import {
-  addClass,
-  addEntry,
-  addShowDay,
-  togglePublishClass,
-  useDemoDb,
-} from "@/lib/demo-store";
+import { getSupabaseBrowser } from "@/lib/supabase/browser";
+import type { Athlete, Class, Club, Entry, Horse, Show, ShowDay } from "@/lib/types";
+
+type EntryRow = Entry & {
+  athletes?: { first_name: string; last_name: string } | null;
+  horses?: { name: string } | null;
+  clubs?: { name: string } | null;
+};
 
 export default function ShowDetailPage() {
   const params = useParams<{ org: string; showId: string }>();
-  const db = useDemoDb();
-  const show = db.shows.find((s) => s.id === params.showId);
-  const days = db.show_days
-    .filter((d) => d.show_id === params.showId)
-    .sort((a, b) => a.sort_order - b.sort_order || a.day_date.localeCompare(b.day_date));
-  const classes = db.classes.filter((c) => c.show_id === params.showId);
-  const athletes = db.athletes.filter(
-    (a) => show && a.organization_id === show.organization_id,
-  );
-  const horses = db.horses.filter(
-    (h) => show && h.organization_id === show.organization_id,
-  );
-  const clubs = db.clubs.filter(
-    (c) => show && c.organization_id === show.organization_id,
-  );
+  const sb = getSupabaseBrowser();
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [show, setShow] = useState<Show | null>(null);
+  const [days, setDays] = useState<ShowDay[]>([]);
+  const [classes, setClasses] = useState<Class[]>([]);
+  const [entries, setEntries] = useState<EntryRow[]>([]);
+  const [athletes, setAthletes] = useState<Athlete[]>([]);
+  const [horses, setHorses] = useState<Horse[]>([]);
+  const [clubs, setClubs] = useState<Club[]>([]);
+
+  const [editingShow, setEditingShow] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editVenue, setEditVenue] = useState("");
+  const [editStarts, setEditStarts] = useState("");
+  const [editEnds, setEditEnds] = useState("");
 
   const [dayDate, setDayDate] = useState(new Date().toISOString().slice(0, 10));
   const [dayLabel, setDayLabel] = useState("");
   const [className, setClassName] = useState("");
   const [height, setHeight] = useState("120");
   const [dayId, setDayId] = useState("");
+  const [editingClassId, setEditingClassId] = useState<string | null>(null);
+  const [editClassName, setEditClassName] = useState("");
+  const [editClassHeight, setEditClassHeight] = useState("");
+
   const [entryClassId, setEntryClassId] = useState("");
   const [athleteId, setAthleteId] = useState("");
   const [horseId, setHorseId] = useState("");
-  const [bib, setBib] = useState("");
 
   const selectedDayId = dayId || days[0]?.id || "";
 
+  const load = useCallback(async () => {
+    if (!sb) {
+      setError("Supabase no configurado");
+      setLoading(false);
+      return;
+    }
+    setError("");
+    const { data: s, error: sErr } = await sb
+      .from("shows")
+      .select("*")
+      .eq("id", params.showId)
+      .maybeSingle();
+    if (sErr || !s) {
+      setShow(null);
+      setLoading(false);
+      setError(sErr?.message || "Concurso no encontrado.");
+      return;
+    }
+    const showRow = s as Show;
+    setShow(showRow);
+    setEditName(showRow.name);
+    setEditVenue(showRow.venue || "");
+    setEditStarts(showRow.starts_on || "");
+    setEditEnds(showRow.ends_on || "");
+
+    const [dRes, cRes, aRes, hRes, clRes] = await Promise.all([
+      sb
+        .from("show_days")
+        .select("*")
+        .eq("show_id", showRow.id)
+        .order("sort_order"),
+      sb
+        .from("classes")
+        .select("*")
+        .eq("show_id", showRow.id)
+        .order("sort_order"),
+      sb
+        .from("athletes")
+        .select("*")
+        .eq("organization_id", showRow.organization_id)
+        .order("last_name"),
+      sb
+        .from("horses")
+        .select("*")
+        .eq("organization_id", showRow.organization_id)
+        .order("name"),
+      sb
+        .from("clubs")
+        .select("*")
+        .eq("organization_id", showRow.organization_id)
+        .order("name"),
+    ]);
+
+    const classRows = (cRes.data || []) as Class[];
+    setDays((dRes.data || []) as ShowDay[]);
+    setClasses(classRows);
+    setAthletes((aRes.data || []) as Athlete[]);
+    setHorses((hRes.data || []) as Horse[]);
+    setClubs((clRes.data || []) as Club[]);
+
+    const classIds = classRows.map((c) => c.id);
+    if (classIds.length) {
+      const { data: ents } = await sb
+        .from("entries")
+        .select(
+          "*, athletes(first_name,last_name), horses(name), clubs(name)",
+        )
+        .in("class_id", classIds)
+        .order("start_order");
+      setEntries((ents || []) as EntryRow[]);
+    } else {
+      setEntries([]);
+    }
+    setLoading(false);
+  }, [sb, params.showId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
   const entriesByClass = useMemo(() => {
-    const map: Record<string, typeof db.entries> = {};
+    const map: Record<string, EntryRow[]> = {};
     for (const c of classes) {
-      map[c.id] = db.entries
+      map[c.id] = entries
         .filter((e) => e.class_id === c.id)
         .sort((a, b) => a.start_order - b.start_order);
     }
     return map;
-  }, [classes, db.entries]);
+  }, [classes, entries]);
 
-  if (!show) {
-    return <p className="text-muted">Concurso no encontrado.</p>;
+  async function saveShow(e: FormEvent) {
+    e.preventDefault();
+    if (!sb || !show) return;
+    const { error: err } = await sb
+      .from("shows")
+      .update({
+        name: editName.trim(),
+        venue: editVenue.trim() || null,
+        starts_on: editStarts || null,
+        ends_on: editEnds || null,
+      })
+      .eq("id", show.id);
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    setEditingShow(false);
+    await load();
   }
 
-  function createDay(e: FormEvent) {
+  async function createDay(e: FormEvent) {
     e.preventDefault();
-    addShowDay({
-      show_id: show!.id,
+    if (!sb || !show) return;
+    const { error: err } = await sb.from("show_days").insert({
+      show_id: show.id,
       day_date: dayDate,
-      label: dayLabel || undefined,
+      label: dayLabel || null,
       sort_order: days.length,
     });
+    if (err) {
+      setError(err.message);
+      return;
+    }
     setDayLabel("");
+    await load();
   }
 
-  function createClass(e: FormEvent) {
+  async function createClass(e: FormEvent) {
     e.preventDefault();
-    if (!selectedDayId || !className.trim()) return;
-    addClass({
-      show_id: show!.id,
+    if (!sb || !show || !selectedDayId || !className.trim()) return;
+    const { error: err } = await sb.from("classes").insert({
+      show_id: show.id,
       show_day_id: selectedDayId,
       name: className.trim(),
-      height_cm: Number(height) || undefined,
+      height_cm: Number(height) || null,
       is_published: false,
+      status: "scheduled",
       sort_order: classes.filter((c) => c.show_day_id === selectedDayId).length,
     });
+    if (err) {
+      setError(err.message);
+      return;
+    }
     setClassName("");
+    await load();
   }
 
-  function createEntry(e: FormEvent) {
+  async function saveClassEdit(e: FormEvent) {
     e.preventDefault();
-    if (!entryClassId || !athleteId || !horseId) return;
+    if (!sb || !editingClassId) return;
+    const { error: err } = await sb
+      .from("classes")
+      .update({
+        name: editClassName.trim(),
+        height_cm: editClassHeight === "" ? null : Number(editClassHeight),
+      })
+      .eq("id", editingClassId);
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    setEditingClassId(null);
+    await load();
+  }
+
+  async function togglePublishClass(c: Class) {
+    if (!sb) return;
+    await sb
+      .from("classes")
+      .update({ is_published: !c.is_published })
+      .eq("id", c.id);
+    await load();
+  }
+
+  async function deleteClass(id: string) {
+    if (!sb) return;
+    if (!confirm("¿Eliminar esta prueba y sus inscripciones?")) return;
+    const { error: err } = await sb.from("classes").delete().eq("id", id);
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    await load();
+  }
+
+  async function createEntry(e: FormEvent) {
+    e.preventDefault();
+    if (!sb || !entryClassId || !athleteId || !horseId) return;
     const athlete = athletes.find((a) => a.id === athleteId);
     const existing = entriesByClass[entryClassId] || [];
-    addEntry({
+    const { error: err } = await sb.from("entries").insert({
       class_id: entryClassId,
       athlete_id: athleteId,
       horse_id: horseId,
       club_id: athlete?.club_id ?? null,
       start_order: existing.length + 1,
-      bib: bib ? Number(bib) : existing.length + 1,
+      bib: existing.length + 1,
     });
-    setBib("");
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    const { data: inserted } = await sb
+      .from("entries")
+      .select("id")
+      .eq("class_id", entryClassId)
+      .eq("athlete_id", athleteId)
+      .eq("horse_id", horseId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (inserted?.id) {
+      await sb.from("results").upsert({
+        entry_id: inserted.id,
+        faults: 0,
+        status: "pending",
+      });
+    }
+    await load();
+  }
+
+  async function deleteEntry(id: string) {
+    if (!sb) return;
+    if (!confirm("¿Quitar esta inscripción?")) return;
+    await sb.from("entries").delete().eq("id", id);
+    await load();
+  }
+
+  if (loading) {
+    return <p className="text-muted">Cargando concurso…</p>;
+  }
+
+  if (!show) {
+    return (
+      <div>
+        <p className="text-live">{error || "Concurso no encontrado."}</p>
+        <Link
+          href={`/app/${params.org}/shows`}
+          className="mt-4 inline-block text-turf underline"
+        >
+          Volver a concursos
+        </Link>
+      </div>
+    );
   }
 
   return (
     <div className="space-y-12">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-xs tracking-[0.25em] uppercase text-muted">Concurso</p>
-          <h1 className="font-display mt-2 text-3xl tracking-wide">{show.name}</h1>
-          <p className="mt-2 text-sm text-muted">
-            {show.venue} · /s/{show.slug}
+        <div className="min-w-0 flex-1">
+          <p className="text-xs tracking-[0.25em] uppercase text-muted">
+            Concurso
           </p>
+          {!editingShow ? (
+            <>
+              <h1 className="font-display mt-2 text-3xl tracking-wide">
+                {show.name}
+              </h1>
+              <p className="mt-2 text-sm text-muted">
+                {[show.venue, show.starts_on, `/s/${show.slug}`]
+                  .filter(Boolean)
+                  .join(" · ")}
+                {show.is_published ? " · publicado" : " · borrador"}
+              </p>
+            </>
+          ) : (
+            <form onSubmit={saveShow} className="mt-3 grid max-w-xl gap-2">
+              <input
+                className="border border-line bg-chalk px-3 py-2"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                required
+              />
+              <input
+                className="border border-line bg-chalk px-3 py-2"
+                placeholder="Sede"
+                value={editVenue}
+                onChange={(e) => setEditVenue(e.target.value)}
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="date"
+                  className="border border-line bg-chalk px-3 py-2"
+                  value={editStarts}
+                  onChange={(e) => setEditStarts(e.target.value)}
+                />
+                <input
+                  type="date"
+                  className="border border-line bg-chalk px-3 py-2"
+                  value={editEnds}
+                  onChange={(e) => setEditEnds(e.target.value)}
+                />
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  className="bg-ink px-4 py-2 text-sm text-chalk"
+                >
+                  Guardar
+                </button>
+                <button
+                  type="button"
+                  className="border border-line px-4 py-2 text-sm"
+                  onClick={() => setEditingShow(false)}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
+          {!editingShow ? (
+            <button
+              type="button"
+              className="border border-line px-4 py-2 text-sm hover:bg-chalk-dim"
+              onClick={() => setEditingShow(true)}
+            >
+              Editar datos
+            </button>
+          ) : null}
           <Link
             href={`/app/${params.org}/shows/${show.id}/balance`}
             className="border border-line px-4 py-2 text-sm hover:bg-chalk-dim"
@@ -121,6 +382,8 @@ export default function ShowDetailPage() {
           </Link>
         </div>
       </div>
+
+      {error ? <p className="text-sm text-live">{error}</p> : null}
 
       <section>
         <h2 className="font-display text-2xl tracking-wide">Días</h2>
@@ -148,11 +411,17 @@ export default function ShowDetailPage() {
               <span className="ml-3 text-muted">{d.day_date}</span>
             </li>
           ))}
+          {days.length === 0 ? (
+            <li className="py-3 text-sm text-muted">Aún no hay días.</li>
+          ) : null}
         </ul>
       </section>
 
       <section>
-        <h2 className="font-display text-2xl tracking-wide">Pruebas</h2>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h2 className="font-display text-2xl tracking-wide">Pruebas</h2>
+          <p className="text-sm text-muted">{classes.length} pruebas</p>
+        </div>
         <form
           onSubmit={createClass}
           className="mt-4 grid gap-2 md:grid-cols-[1fr_1fr_120px_auto]"
@@ -187,100 +456,162 @@ export default function ShowDetailPage() {
         </form>
 
         <ul className="mt-6 space-y-6">
-          {classes.map((c) => {
-            const day = days.find((d) => d.id === c.show_day_id);
-            const entries = entriesByClass[c.id] || [];
-            return (
-              <li key={c.id} className="border border-line bg-white/30 p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="font-display text-xl tracking-wide">{c.name}</p>
-                    <p className="mt-1 text-sm text-muted">
-                      {day?.label || day?.day_date}
-                      {c.height_cm ? ` · ${c.height_cm} cm` : ""}
-                      {c.is_published ? " · publicada" : " · borrador"}
-                      {` · ${c.status}`}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className="border border-line px-3 py-2 text-sm"
-                      onClick={() => togglePublishClass(c.id, !c.is_published)}
-                    >
-                      {c.is_published ? "Despublicar" : "Publicar"}
-                    </button>
-                    <Link
-                      href={`/app/${params.org}/shows/${show.id}/classes/${c.id}/timing`}
-                      className="bg-ink px-3 py-2 text-sm text-chalk"
-                    >
-                      Cronómetro
-                    </Link>
-                  </div>
-                </div>
-
-                <ul className="mt-4 divide-y divide-line border-y border-line md:hidden">
-                  {entries.map((e) => {
-                    const ath = athletes.find((a) => a.id === e.athlete_id);
-                    const hor = horses.find((h) => h.id === e.horse_id);
-                    const club = clubs.find((cl) => cl.id === e.club_id);
-                    return (
-                      <li key={e.id} className="flex gap-3 py-3 text-sm">
-                        <div className="w-10 shrink-0 text-center">
-                          <p className="text-[10px] text-muted uppercase">Ord</p>
-                          <p className="font-medium">{e.start_order}</p>
-                          <p className="text-turf">{e.bib ?? "—"}</p>
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium">
-                            {ath ? `${ath.first_name} ${ath.last_name}` : "—"}
+          {classes
+            .slice()
+            .sort((a, b) => a.sort_order - b.sort_order)
+            .map((c) => {
+              const day = days.find((d) => d.id === c.show_day_id);
+              const classEntries = entriesByClass[c.id] || [];
+              const editing = editingClassId === c.id;
+              return (
+                <li key={c.id} className="border border-line bg-white/30 p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      {editing ? (
+                        <form
+                          onSubmit={saveClassEdit}
+                          className="grid max-w-lg gap-2"
+                        >
+                          <input
+                            className="border border-line bg-chalk px-3 py-2"
+                            value={editClassName}
+                            onChange={(e) => setEditClassName(e.target.value)}
+                            required
+                          />
+                          <input
+                            className="border border-line bg-chalk px-3 py-2"
+                            placeholder="Altura cm"
+                            value={editClassHeight}
+                            onChange={(e) => setEditClassHeight(e.target.value)}
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              type="submit"
+                              className="bg-ink px-3 py-2 text-sm text-chalk"
+                            >
+                              Guardar
+                            </button>
+                            <button
+                              type="button"
+                              className="border border-line px-3 py-2 text-sm"
+                              onClick={() => setEditingClassId(null)}
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <>
+                          <p className="font-display text-xl tracking-wide">
+                            {c.name}
                           </p>
-                          <p className="truncate text-muted">{hor?.name ?? "—"}</p>
-                          <p className="truncate text-xs text-muted">
-                            {club?.name ?? "Sin club"}
+                          <p className="mt-1 text-sm text-muted">
+                            {day?.label || day?.day_date}
+                            {c.height_cm != null
+                              ? ` · ${c.height_cm === 0 ? "Cruzadas" : `${c.height_cm} cm`}`
+                              : ""}
+                            {c.is_published ? " · publicada" : " · borrador"}
+                            {` · ${c.status}`}
+                            {` · ${classEntries.length} salidas`}
                           </p>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
+                        </>
+                      )}
+                    </div>
+                    {!editing ? (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          className="border border-line px-3 py-2 text-sm"
+                          onClick={() => {
+                            setEditingClassId(c.id);
+                            setEditClassName(c.name);
+                            setEditClassHeight(
+                              c.height_cm != null ? String(c.height_cm) : "",
+                            );
+                          }}
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          className="border border-line px-3 py-2 text-sm"
+                          onClick={() => void togglePublishClass(c)}
+                        >
+                          {c.is_published ? "Ocultar" : "Publicar"}
+                        </button>
+                        <Link
+                          href={`/app/${params.org}/shows/${show.id}/classes/${c.id}/timing`}
+                          className="bg-ink px-3 py-2 text-sm text-chalk"
+                        >
+                          Cronómetro
+                        </Link>
+                        <button
+                          type="button"
+                          className="border border-live/40 px-3 py-2 text-sm text-live"
+                          onClick={() => void deleteClass(c.id)}
+                        >
+                          Eliminar
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
 
-                <div className="mt-4 hidden overflow-x-auto md:block">
-                  <table className="w-full text-left text-sm">
-                    <thead className="text-xs tracking-wider text-muted uppercase">
-                      <tr>
-                        <th className="py-2">Ord</th>
-                        <th>Dorsal</th>
-                        <th>Atleta</th>
-                        <th>Caballo</th>
-                        <th>Club</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {entries.map((e) => {
-                        const ath = athletes.find((a) => a.id === e.athlete_id);
-                        const hor = horses.find((h) => h.id === e.horse_id);
-                        const club = clubs.find((cl) => cl.id === e.club_id);
-                        return (
+                  <div className="mt-4 overflow-x-auto">
+                    <table className="w-full min-w-[480px] text-left text-sm">
+                      <thead className="text-xs tracking-wider text-muted uppercase">
+                        <tr>
+                          <th className="py-2">Ord</th>
+                          <th>Dorsal</th>
+                          <th>Jinete</th>
+                          <th>Caballo</th>
+                          <th>Club</th>
+                          <th />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {classEntries.map((e) => (
                           <tr key={e.id} className="table-row">
                             <td className="py-2">{e.start_order}</td>
                             <td>{e.bib ?? "—"}</td>
                             <td>
-                              {ath
-                                ? `${ath.first_name} ${ath.last_name}`
+                              {e.athletes
+                                ? `${e.athletes.first_name} ${e.athletes.last_name}`
                                 : "—"}
                             </td>
-                            <td>{hor?.name ?? "—"}</td>
-                            <td>{club?.name ?? "—"}</td>
+                            <td>{e.horses?.name ?? "—"}</td>
+                            <td>{e.clubs?.name ?? "—"}</td>
+                            <td className="text-right">
+                              <button
+                                type="button"
+                                className="text-xs text-live underline"
+                                onClick={() => void deleteEntry(e.id)}
+                              >
+                                Quitar
+                              </button>
+                            </td>
                           </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </li>
-            );
-          })}
+                        ))}
+                        {classEntries.length === 0 ? (
+                          <tr>
+                            <td
+                              colSpan={6}
+                              className="py-3 text-sm text-muted"
+                            >
+                              Sin inscripciones
+                            </td>
+                          </tr>
+                        ) : null}
+                      </tbody>
+                    </table>
+                  </div>
+                </li>
+              );
+            })}
+          {classes.length === 0 ? (
+            <li className="border border-line px-5 py-8 text-muted">
+              No hay pruebas. Añade un día y luego una prueba.
+            </li>
+          ) : null}
         </ul>
       </section>
 
@@ -288,7 +619,7 @@ export default function ShowDetailPage() {
         <h2 className="font-display text-2xl tracking-wide">Inscribir</h2>
         <form
           onSubmit={createEntry}
-          className="mt-4 grid gap-2 md:grid-cols-2 lg:grid-cols-5"
+          className="mt-4 grid gap-2 md:grid-cols-2 lg:grid-cols-4"
         >
           <select
             className="border border-line bg-chalk px-3 py-2"
@@ -309,7 +640,7 @@ export default function ShowDetailPage() {
             onChange={(e) => setAthleteId(e.target.value)}
             required
           >
-            <option value="">Atleta</option>
+            <option value="">Jinete</option>
             {athletes.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.first_name} {a.last_name}
@@ -329,16 +660,15 @@ export default function ShowDetailPage() {
               </option>
             ))}
           </select>
-          <input
-            placeholder="Dorsal"
-            className="border border-line bg-chalk px-3 py-2"
-            value={bib}
-            onChange={(e) => setBib(e.target.value)}
-          />
           <button type="submit" className="bg-turf px-4 py-2 text-sm text-chalk">
             Inscribir
           </button>
         </form>
+        {athletes.length === 0 || horses.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">
+            Primero crea jinetes y caballos en el menú superior.
+          </p>
+        ) : null}
       </section>
     </div>
   );

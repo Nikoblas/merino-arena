@@ -1,22 +1,57 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { addLedger, markLedgerPaid, useDemoDb } from "@/lib/demo-store";
+import { getSupabaseBrowser } from "@/lib/supabase/browser";
+import type { Athlete, LedgerEntry, Show } from "@/lib/types";
 
 export default function BalancePage() {
   const params = useParams<{ org: string; showId: string }>();
-  const db = useDemoDb();
-  const show = db.shows.find((s) => s.id === params.showId);
-  const athletes = db.athletes.filter(
-    (a) => show && a.organization_id === show.organization_id,
-  );
-  const ledger = db.ledger_entries.filter((l) => l.show_id === params.showId);
+  const sb = getSupabaseBrowser();
+  const [show, setShow] = useState<Show | null>(null);
+  const [athletes, setAthletes] = useState<Athlete[]>([]);
+  const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [athleteId, setAthleteId] = useState("");
   const [concept, setConcept] = useState("Inscripción");
   const [amount, setAmount] = useState("45");
   const [kind, setKind] = useState<"charge" | "payment">("charge");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    if (!sb) return;
+    const { data: s } = await sb
+      .from("shows")
+      .select("*")
+      .eq("id", params.showId)
+      .maybeSingle();
+    if (!s) {
+      setShow(null);
+      setLoading(false);
+      return;
+    }
+    setShow(s as Show);
+    const [aRes, lRes] = await Promise.all([
+      sb
+        .from("athletes")
+        .select("*")
+        .eq("organization_id", s.organization_id)
+        .order("last_name"),
+      sb
+        .from("ledger_entries")
+        .select("*")
+        .eq("show_id", params.showId)
+        .order("created_at", { ascending: false }),
+    ]);
+    setAthletes((aRes.data || []) as Athlete[]);
+    setLedger((lRes.data || []) as LedgerEntry[]);
+    setLoading(false);
+  }, [sb, params.showId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const balances = useMemo(() => {
     const map = new Map<
@@ -36,15 +71,14 @@ export default function BalancePage() {
     return Array.from(map.values());
   }, [ledger]);
 
-  if (!show) return <p>Concurso no encontrado</p>;
-
-  function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!athleteId) return;
+    if (!sb || !show || !athleteId) return;
     const cents = Math.round(Number(amount) * 100);
     if (!cents) return;
-    addLedger({
-      show_id: show!.id,
+    setError("");
+    const { error: err } = await sb.from("ledger_entries").insert({
+      show_id: show.id,
       athlete_id: athleteId,
       entry_id: null,
       concept: concept.trim() || "Cargo",
@@ -52,7 +86,20 @@ export default function BalancePage() {
       kind,
       paid_at: kind === "payment" ? new Date().toISOString() : null,
     });
-    setAmount("45");
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    await load();
+  }
+
+  async function markPaid(id: string, paid: boolean) {
+    if (!sb) return;
+    await sb
+      .from("ledger_entries")
+      .update({ paid_at: paid ? new Date().toISOString() : null })
+      .eq("id", id);
+    await load();
   }
 
   function exportCsv() {
@@ -71,13 +118,30 @@ export default function BalancePage() {
         ].join(",");
       }),
     ];
-    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([lines.join("\n")], {
+      type: "text/csv;charset=utf-8",
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = `balance-${show.slug}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  if (loading) return <p className="text-muted">Cargando…</p>;
+  if (!show) {
+    return (
+      <div>
+        <p className="text-live">Concurso no encontrado</p>
+        <Link
+          href={`/app/${params.org}/shows`}
+          className="mt-4 inline-block text-turf underline"
+        >
+          Volver
+        </Link>
+      </div>
+    );
   }
 
   return (
@@ -91,7 +155,9 @@ export default function BalancePage() {
             ← {show.name}
           </Link>
           <h1 className="font-display mt-2 text-3xl tracking-wide">Balance</h1>
-          <p className="mt-2 text-muted">Cargos y pagos internos (sin pasarela).</p>
+          <p className="mt-2 text-muted">
+            Cargos y pagos internos (sin pasarela).
+          </p>
         </div>
         <button
           type="button"
@@ -143,6 +209,7 @@ export default function BalancePage() {
           Registrar
         </button>
       </form>
+      {error ? <p className="text-sm text-live">{error}</p> : null}
 
       <section>
         <h2 className="font-display text-xl tracking-wide">Saldos</h2>
@@ -164,6 +231,9 @@ export default function BalancePage() {
               </li>
             );
           })}
+          {balances.length === 0 ? (
+            <li className="py-3 text-sm text-muted">Sin movimientos.</li>
+          ) : null}
         </ul>
       </section>
 
@@ -190,7 +260,7 @@ export default function BalancePage() {
                   <button
                     type="button"
                     className="border border-line px-3 py-1.5 text-xs"
-                    onClick={() => markLedgerPaid(l.id, !l.paid_at)}
+                    onClick={() => void markPaid(l.id, !l.paid_at)}
                   >
                     {l.paid_at ? "Marcar impagado" : "Marcar pagado"}
                   </button>

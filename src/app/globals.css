@@ -123,3 +123,53 @@ body {
     font-size: 16px;
   }
 }
+
+.print-table th,
+.print-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 0.55rem 0.4rem;
+  vertical-align: top;
+}
+
+.print-table th {
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: white !important;
+    color: black !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-sheet {
+    max-width: none !important;
+  }
+
+  .print-table th,
+  .print-table td {
+    border-bottom-color: #ccc;
+    color: black;
+  }
+
+  .print-table th {
+    color: #444;
+  }
+
+  a {
+    text-decoration: none;
+    color: inherit;
+  }
+}

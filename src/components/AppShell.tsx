@@ -22,7 +22,7 @@ export function AppShell({
 
   const links = [
     { href: `${base}/shows`, label: "Concursos" },
-    { href: `${base}/athletes`, label: "Atletas" },
+    { href: `${base}/athletes`, label: "Jinetes" },
     { href: `${base}/horses`, label: "Caballos" },
     { href: `${base}/clubs`, label: "Clubes" },
     ...(isPlatformAdmin
@@ -39,7 +39,7 @@ export function AppShell({
 
   return (
     <div className="flex min-h-full flex-1 flex-col">
-      <header className="sticky top-0 z-30 border-b border-line bg-ink text-chalk">
+      <header className="no-print sticky top-0 z-30 border-b border-line bg-ink text-chalk">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-5 sm:py-4 md:px-8">
           <div className="flex min-w-0 items-center gap-3 sm:gap-6">
             <BrandMark tone="light" size="sm" href="/" />

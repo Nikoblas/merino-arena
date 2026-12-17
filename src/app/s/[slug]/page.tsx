@@ -58,9 +58,15 @@ export default function PublicShowPage() {
         .filter((x) => x.show_id === s.id && x.is_published)
         .sort((a, b) => a.sort_order - b.sort_order);
       const classIds = new Set(c.map((x) => x.id));
-      const ents = demo.entries.filter((e) => classIds.has(e.class_id));
-      const athIds = new Set(ents.map((e) => e.athlete_id));
-      const horIds = new Set(ents.map((e) => e.horse_id));
+      const ents = demo.entries.filter(
+        (e) => classIds.has(e.class_id) && e.kind !== "pause",
+      );
+      const athIds = new Set(
+        ents.map((e) => e.athlete_id).filter(Boolean) as string[],
+      );
+      const horIds = new Set(
+        ents.map((e) => e.horse_id).filter(Boolean) as string[],
+      );
       const clubIds = new Set(
         ents.map((e) => e.club_id).filter(Boolean) as string[],
       );
