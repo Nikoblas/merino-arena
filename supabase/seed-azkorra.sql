@@ -1,10 +1,15 @@
 -- Seed: Jumping Azkorra Iurreta (Equipe 76340) → 19–20 dic 2026
 -- Ejecutar en Supabase → SQL Editor (como postgres, bypass RLS)
 
--- 1) Confirmar usuario (creado por signup) si existe
+-- 1) Confirmar usuario admin (Aitor) si existe
 update auth.users
 set email_confirmed_at = coalesce(email_confirmed_at, now())
 where email = 'amerino.amenabar@gmail.com';
+
+update public.profiles p
+set full_name = coalesce(nullif(p.full_name, ''), 'Aitor Merino')
+from auth.users u
+where u.id = p.id and lower(u.email) = 'amerino.amenabar@gmail.com';
 
 -- 2) Organización
 insert into public.organizations (id, name, slug)
