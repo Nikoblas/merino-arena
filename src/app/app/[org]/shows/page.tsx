@@ -1,48 +1,94 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { slugify } from "@/lib/id";
-import { togglePublishShow, upsertShow, useDemoDb } from "@/lib/demo-store";
+import { getSupabaseBrowser } from "@/lib/supabase/browser";
+import type { Show } from "@/lib/types";
 
 export default function ShowsPage() {
   const params = useParams<{ org: string }>();
-  const db = useDemoDb();
-  const org = db.organizations.find((o) => o.slug === params.org)!;
-  const shows = db.shows.filter((s) => s.organization_id === org.id);
+  const [orgId, setOrgId] = useState<string | null>(null);
+  const [shows, setShows] = useState<Show[]>([]);
   const [name, setName] = useState("");
   const [venue, setVenue] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
 
-  function onCreate(e: FormEvent) {
+  const load = useCallback(async () => {
+    const sb = getSupabaseBrowser();
+    if (!sb) return;
+    const { data: org } = await sb
+      .from("organizations")
+      .select("id")
+      .eq("slug", params.org)
+      .single();
+    if (!org) return;
+    setOrgId(org.id);
+    const { data } = await sb
+      .from("shows")
+      .select("*")
+      .eq("organization_id", org.id)
+      .order("starts_on", { ascending: false });
+    setShows((data || []) as Show[]);
+    setLoading(false);
+  }, [params.org]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function onCreate(e: FormEvent) {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!orgId || !name.trim()) return;
+    const sb = getSupabaseBrowser();
+    if (!sb) return;
+    setError("");
     const base = slugify(name) || "concurso";
     let slug = base;
-    let n = 2;
-    while (db.shows.some((s) => s.slug === slug)) {
-      slug = `${base}-${n++}`;
+    for (let i = 2; i < 40; i++) {
+      const { data: existing } = await sb
+        .from("shows")
+        .select("id")
+        .eq("slug", slug)
+        .maybeSingle();
+      if (!existing) break;
+      slug = `${base}-${i}`;
     }
-    upsertShow({
-      organization_id: org.id,
+    const { error: insertError } = await sb.from("shows").insert({
+      organization_id: orgId,
       name: name.trim(),
       slug,
-      venue: venue.trim() || undefined,
+      venue: venue.trim() || null,
       starts_on: new Date().toISOString().slice(0, 10),
       is_published: false,
     });
+    if (insertError) {
+      setError(insertError.message);
+      return;
+    }
     setName("");
     setVenue("");
+    await load();
   }
+
+  async function togglePublish(show: Show) {
+    const sb = getSupabaseBrowser();
+    if (!sb) return;
+    await sb
+      .from("shows")
+      .update({ is_published: !show.is_published })
+      .eq("id", show.id);
+    await load();
+  }
+
+  if (loading) return <p className="text-muted">Cargando concursos…</p>;
 
   return (
     <div>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-3xl tracking-wide">Concursos</h1>
-          <p className="mt-2 text-muted">Crea, publica y gestiona días y pruebas.</p>
-        </div>
-      </div>
+      <h1 className="font-display text-3xl tracking-wide">Concursos</h1>
+      <p className="mt-2 text-muted">Crea, publica y gestiona días y pruebas.</p>
 
       <form
         onSubmit={onCreate}
@@ -68,6 +114,7 @@ export default function ShowsPage() {
           Crear
         </button>
       </form>
+      {error ? <p className="mt-3 text-sm text-live">{error}</p> : null}
 
       <ul className="mt-10 divide-y divide-line border-y border-line">
         {shows.map((show) => (
@@ -91,7 +138,7 @@ export default function ShowsPage() {
               <button
                 type="button"
                 className="border border-line px-3 py-2 text-sm hover:bg-chalk-dim"
-                onClick={() => togglePublishShow(show.id, !show.is_published)}
+                onClick={() => void togglePublish(show)}
               >
                 {show.is_published ? "Despublicar" : "Publicar"}
               </button>

@@ -219,8 +219,34 @@ export default function ShowDetailPage() {
                   </div>
                 </div>
 
-                <div className="mt-4 overflow-x-auto">
-                  <table className="w-full min-w-[520px] text-left text-sm">
+                <ul className="mt-4 divide-y divide-line border-y border-line md:hidden">
+                  {entries.map((e) => {
+                    const ath = athletes.find((a) => a.id === e.athlete_id);
+                    const hor = horses.find((h) => h.id === e.horse_id);
+                    const club = clubs.find((cl) => cl.id === e.club_id);
+                    return (
+                      <li key={e.id} className="flex gap-3 py-3 text-sm">
+                        <div className="w-10 shrink-0 text-center">
+                          <p className="text-[10px] text-muted uppercase">Ord</p>
+                          <p className="font-medium">{e.start_order}</p>
+                          <p className="text-turf">{e.bib ?? "—"}</p>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-medium">
+                            {ath ? `${ath.first_name} ${ath.last_name}` : "—"}
+                          </p>
+                          <p className="truncate text-muted">{hor?.name ?? "—"}</p>
+                          <p className="truncate text-xs text-muted">
+                            {club?.name ?? "Sin club"}
+                          </p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                <div className="mt-4 hidden overflow-x-auto md:block">
+                  <table className="w-full text-left text-sm">
                     <thead className="text-xs tracking-wider text-muted uppercase">
                       <tr>
                         <th className="py-2">Ord</th>

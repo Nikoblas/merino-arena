@@ -67,11 +67,14 @@ export default function AthletesPage() {
         {athletes.map((a) => {
           const club = clubs.find((c) => c.id === a.club_id);
           return (
-            <li key={a.id} className="flex justify-between py-3 text-sm">
-              <span>
+            <li
+              key={a.id}
+              className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-3 text-sm"
+            >
+              <span className="min-w-0">
                 {a.first_name} {a.last_name}
               </span>
-              <span className="text-muted">{club?.name ?? "—"}</span>
+              <span className="shrink-0 text-muted">{club?.name ?? "—"}</span>
             </li>
           );
         })}

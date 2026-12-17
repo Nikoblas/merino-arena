@@ -1,29 +1,65 @@
 "use client";
 
 import { useParams, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
-import { useDemoDb } from "@/lib/demo-store";
+import { getSupabaseBrowser, hasSupabaseEnv } from "@/lib/supabase/browser";
 
 export default function OrgLayout({ children }: { children: React.ReactNode }) {
   const params = useParams<{ org: string }>();
-  const db = useDemoDb();
   const router = useRouter();
-  const org = db.organizations.find((o) => o.slug === params.org);
-  const member =
-    org &&
-    db.session_user_id &&
-    db.memberships.some(
-      (m) =>
-        m.organization_id === org.id && m.user_id === db.session_user_id,
-    );
+  const [orgName, setOrgName] = useState<string>("");
+  const [ok, setOk] = useState(false);
 
   useEffect(() => {
-    if (!db.session_user_id) router.replace("/login");
-    else if (!org || !member) router.replace("/app");
-  }, [db.session_user_id, org, member, router]);
+    if (!hasSupabaseEnv()) {
+      router.replace("/login");
+      return;
+    }
+    const sb = getSupabaseBrowser();
+    if (!sb) return;
 
-  if (!org || !member) return null;
+    (async () => {
+      const { data: sessionData } = await sb.auth.getSession();
+      if (!sessionData.session) {
+        router.replace("/login");
+        return;
+      }
+      const { data: org } = await sb
+        .from("organizations")
+        .select("id, name, slug")
+        .eq("slug", params.org)
+        .maybeSingle();
+      if (!org) {
+        router.replace("/app");
+        return;
+      }
+      const { data: membership } = await sb
+        .from("memberships")
+        .select("id")
+        .eq("organization_id", org.id)
+        .eq("user_id", sessionData.session.user.id)
+        .maybeSingle();
+      if (!membership) {
+        router.replace("/app");
+        return;
+      }
+      setOrgName(org.name);
+      setOk(true);
+    })();
+  }, [params.org, router]);
 
-  return <AppShell orgSlug={params.org}>{children}</AppShell>;
+  if (!ok) {
+    return (
+      <div className="flex flex-1 items-center justify-center text-muted">
+        Cargando…
+      </div>
+    );
+  }
+
+  return (
+    <AppShell orgSlug={params.org} orgName={orgName}>
+      {children}
+    </AppShell>
+  );
 }

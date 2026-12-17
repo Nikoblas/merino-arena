@@ -22,7 +22,7 @@ export default function ClubsPage() {
       <h1 className="font-display text-3xl tracking-wide">Clubes</h1>
       <form onSubmit={onSubmit} className="mt-8 flex flex-wrap gap-2">
         <input
-          className="min-w-[220px] flex-1 border border-line bg-chalk px-3 py-3"
+          className="min-w-0 flex-1 border border-line bg-chalk px-3 py-3"
           placeholder="Nombre del club"
           value={name}
           onChange={(e) => setName(e.target.value)}

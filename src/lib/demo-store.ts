@@ -16,7 +16,14 @@ import type {
   ShowDay,
 } from "./types";
 
-const KEY = "merino-arena-demo-v1";
+const KEY = "merino-arena-demo-v4";
+
+/** Fallback local si Supabase no tiene datos aún. */
+/** Solo modo demo local (sin Supabase). No uses credenciales reales aquí. */
+export const DEMO_LOGIN = {
+  email: "demo@equipomerino.com",
+  password: "demo-local",
+} as const;
 
 function emptyDb(): DemoDb {
   return {
@@ -36,27 +43,56 @@ function emptyDb(): DemoDb {
   };
 }
 
+/** Stable SSR snapshot — getServerSnapshot must return a cached value. */
+const SERVER_SNAPSHOT: DemoDb = emptyDb();
+
+let cachedRaw: string | null = null;
+let cachedDb: DemoDb | null = null;
+
+type SeedClass = {
+  name: string;
+  height_cm: number;
+  scheduled_at?: string;
+};
+
+function addDayClasses(
+  db: DemoDb,
+  showId: string,
+  dayId: string,
+  classes: SeedClass[],
+) {
+  classes.forEach((c, i) => {
+    db.classes.push({
+      id: uid("class"),
+      show_id: showId,
+      show_day_id: dayId,
+      name: c.name,
+      height_cm: c.height_cm,
+      scheduled_at: c.scheduled_at,
+      is_published: true,
+      status: "scheduled",
+      sort_order: i,
+    });
+  });
+}
+
+/** Seed based on Equipe show 76340, moved to 19–20 Dec 2026. */
 function seedIfEmpty(db: DemoDb): DemoDb {
   if (db.organizations.length > 0) return db;
   const userId = uid("user");
   const orgId = uid("org");
   const clubId = uid("club");
-  const a1 = uid("ath");
-  const a2 = uid("ath");
-  const h1 = uid("hor");
-  const h2 = uid("hor");
   const showId = uid("show");
-  const dayId = uid("day");
-  const classId = uid("class");
-  const e1 = uid("ent");
-  const e2 = uid("ent");
+  const day1Id = uid("day");
+  const day2Id = uid("day");
 
   db.profiles.push({
     id: userId,
-    email: "demo@equipomerino.com",
-    full_name: "Organizador Demo",
+    email: DEMO_LOGIN.email,
+    full_name: "Aitor Merino",
+    password: DEMO_LOGIN.password,
   });
-  db.session_user_id = userId;
+  db.session_user_id = null;
   db.organizations.push({
     id: orgId,
     name: "Equipo Merino",
@@ -69,133 +105,145 @@ function seedIfEmpty(db: DemoDb): DemoDb {
     user_id: userId,
     role: "owner",
   });
-  db.clubs.push({ id: clubId, organization_id: orgId, name: "CH Merino" });
-  db.athletes.push(
-    {
-      id: a1,
-      organization_id: orgId,
-      club_id: clubId,
-      first_name: "Ana",
-      last_name: "García",
-    },
-    {
-      id: a2,
-      organization_id: orgId,
-      club_id: clubId,
-      first_name: "Luis",
-      last_name: "Pérez",
-    },
-  );
-  db.horses.push(
-    { id: h1, organization_id: orgId, name: "Quimera" },
-    { id: h2, organization_id: orgId, name: "Tornado" },
-  );
+  db.clubs.push({
+    id: clubId,
+    organization_id: orgId,
+    name: "CDH Azkorra de Iurreta",
+  });
+
   db.shows.push({
     id: showId,
     organization_id: orgId,
-    name: "Trofeo Merino Arena",
-    slug: "trofeo-merino-arena",
-    venue: "Pista principal",
-    starts_on: new Date().toISOString().slice(0, 10),
-    ends_on: new Date().toISOString().slice(0, 10),
+    name: "Jumping Azkorra Iurreta – CSA*",
+    slug: "jumping-azkorra-iurreta-2026",
+    venue: "Club Deportivo de Hípica Azkorra, Iurreta",
+    starts_on: "2026-12-19",
+    ends_on: "2026-12-20",
     is_published: true,
   });
-  db.show_days.push({
-    id: dayId,
-    show_id: showId,
-    day_date: new Date().toISOString().slice(0, 10),
-    label: "Día 1",
-    sort_order: 0,
-  });
-  db.classes.push({
-    id: classId,
-    show_id: showId,
-    show_day_id: dayId,
-    name: "1.20 CSI",
-    height_cm: 120,
-    is_published: true,
-    status: "scheduled",
-    sort_order: 0,
-  });
-  db.entries.push(
+  db.show_days.push(
     {
-      id: e1,
-      class_id: classId,
-      athlete_id: a1,
-      horse_id: h1,
-      club_id: clubId,
-      start_order: 1,
-      bib: 1,
+      id: day1Id,
+      show_id: showId,
+      day_date: "2026-12-19",
+      label: "Sábado 19",
+      sort_order: 0,
     },
     {
-      id: e2,
-      class_id: classId,
-      athlete_id: a2,
-      horse_id: h2,
-      club_id: clubId,
-      start_order: 2,
-      bib: 2,
+      id: day2Id,
+      show_id: showId,
+      day_date: "2026-12-20",
+      label: "Domingo 20",
+      sort_order: 1,
     },
   );
-  db.results.push(
+
+  // Solo pruebas abiertas (sin ponis / campeonatos)
+  addDayClasses(db, showId, day1Id, [
     {
-      id: uid("res"),
-      entry_id: e1,
-      faults: 0,
-      time_seconds: null,
-      rank: null,
-      status: "pending",
-      updated_at: new Date().toISOString(),
+      name: "03 · 0,50 m - Acc. sin desempate 238.2.1",
+      height_cm: 50,
+      scheduled_at: "2026-12-19T14:25:00",
     },
     {
-      id: uid("res"),
-      entry_id: e2,
-      faults: 0,
-      time_seconds: null,
-      rank: null,
-      status: "pending",
-      updated_at: new Date().toISOString(),
+      name: "05 · 0,70 m - Acc. sin desempate 238.2.1",
+      height_cm: 70,
+      scheduled_at: "2026-12-19T14:45:00",
     },
-  );
-  db.ledger_entries.push({
-    id: uid("led"),
-    show_id: showId,
-    athlete_id: a1,
-    entry_id: e1,
-    concept: "Inscripción 1.20",
-    amount_cents: 4500,
-    kind: "charge",
-    paid_at: null,
-    created_at: new Date().toISOString(),
-  });
+    {
+      name: "07 · 0,80 m - Acc. sin desempate 238.2.1",
+      height_cm: 80,
+      scheduled_at: "2026-12-19T15:25:00",
+    },
+    {
+      name: "10 · 1,00 m - Acc. sin desempate 238.2.1",
+      height_cm: 100,
+      scheduled_at: "2026-12-19T16:20:00",
+    },
+    {
+      name: "13 · 1,10 m - Acc. sin desempate 238.2.1",
+      height_cm: 110,
+      scheduled_at: "2026-12-19T17:00:00",
+    },
+  ]);
+
+  addDayClasses(db, showId, day2Id, [
+    {
+      name: "16 · 0,50 m - Acc. sin desempate 238.2.1",
+      height_cm: 50,
+      scheduled_at: "2026-12-20T10:30:00",
+    },
+    {
+      name: "18 · 0,70 m - Acc. sin desempate 238.2.1",
+      height_cm: 70,
+      scheduled_at: "2026-12-20T11:00:00",
+    },
+    {
+      name: "20 · 0,80 m - Acc. sin desempate 238.2.1",
+      height_cm: 80,
+      scheduled_at: "2026-12-20T11:35:00",
+    },
+    {
+      name: "23 · 1,00 m - Acc. sin desempate 238.2.1",
+      height_cm: 100,
+      scheduled_at: "2026-12-20T12:25:00",
+    },
+    {
+      name: "26 · 1,10 m - Acc. sin desempate 238.2.1",
+      height_cm: 110,
+      scheduled_at: "2026-12-20T13:25:00",
+    },
+  ]);
+
   return db;
 }
 
+function persistQuiet(db: DemoDb) {
+  const raw = JSON.stringify(db);
+  localStorage.setItem(KEY, raw);
+  cachedRaw = raw;
+  cachedDb = db;
+}
+
 export function loadDb(): DemoDb {
-  if (typeof window === "undefined") return emptyDb();
+  if (typeof window === "undefined") return SERVER_SNAPSHOT;
   try {
     const raw = localStorage.getItem(KEY);
+    if (raw !== null && raw === cachedRaw && cachedDb) return cachedDb;
     if (!raw) {
+      // getSnapshot debe ser puro: no disparar eventos aquí
       const seeded = seedIfEmpty(emptyDb());
-      saveDb(seeded);
+      persistQuiet(seeded);
       return seeded;
     }
-    return seedIfEmpty(JSON.parse(raw) as DemoDb);
+    const parsed = seedIfEmpty(JSON.parse(raw) as DemoDb);
+    if (JSON.stringify(parsed) !== raw) {
+      persistQuiet(parsed);
+      return parsed;
+    }
+    cachedRaw = raw;
+    cachedDb = parsed;
+    return parsed;
   } catch {
     const seeded = seedIfEmpty(emptyDb());
-    saveDb(seeded);
+    persistQuiet(seeded);
     return seeded;
   }
 }
 
 export function saveDb(db: DemoDb) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(KEY, JSON.stringify(db));
+  const raw = JSON.stringify(db);
+  localStorage.setItem(KEY, raw);
+  cachedRaw = raw;
+  cachedDb = db;
   window.dispatchEvent(new Event("merino-db"));
 }
 
 export function resetDemo() {
   localStorage.removeItem(KEY);
+  cachedRaw = null;
+  cachedDb = null;
   const seeded = seedIfEmpty(emptyDb());
   saveDb(seeded);
   return seeded;
@@ -212,8 +260,8 @@ export function useDemoDb() {
         window.removeEventListener("storage", handler);
       };
     },
-    () => loadDb(),
-    () => emptyDb(),
+    loadDb,
+    () => SERVER_SNAPSHOT,
   );
 }
 
@@ -240,27 +288,20 @@ export function demoSignup(email: string, fullName: string, orgName: string) {
   return { userId, org };
 }
 
-export function demoLogin(email: string) {
+export function demoLogin(email: string, password: string) {
   const db = loadDb();
-  let profile = db.profiles.find(
+  const profile = db.profiles.find(
     (p) => p.email.toLowerCase() === email.toLowerCase(),
   );
   if (!profile) {
-    const userId = uid("user");
-    profile = { id: userId, email, full_name: email.split("@")[0] };
-    db.profiles.push(profile);
-    if (db.organizations[0]) {
-      db.memberships.push({
-        id: uid("mem"),
-        organization_id: db.organizations[0].id,
-        user_id: userId,
-        role: "admin",
-      });
-    }
+    return { ok: false as const, error: "Usuario no encontrado" };
+  }
+  if (profile.password && profile.password !== password) {
+    return { ok: false as const, error: "Contraseña incorrecta" };
   }
   db.session_user_id = profile.id;
   saveDb(db);
-  return profile;
+  return { ok: true as const, profile };
 }
 
 export function demoLogout() {

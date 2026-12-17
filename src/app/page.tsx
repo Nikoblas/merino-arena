@@ -24,18 +24,12 @@ export default function Home() {
             <p className="mt-8 max-w-xl text-lg leading-relaxed text-chalk/85 md:text-xl">
               Concursos en vivo. Listas, tiempos y balance en un solo sitio.
             </p>
-            <div className="mt-10 flex flex-wrap gap-3">
+            <div className="mt-10">
               <Link
                 href="/#concursos"
-                className="bg-brass px-6 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-brass-dim"
+                className="inline-block bg-brass px-6 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-brass-dim"
               >
                 Ver concursos
-              </Link>
-              <Link
-                href="/signup"
-                className="border border-chalk/35 px-6 py-3 text-sm tracking-wide text-chalk hover:bg-chalk/10"
-              >
-                Crear organización
               </Link>
             </div>
           </div>

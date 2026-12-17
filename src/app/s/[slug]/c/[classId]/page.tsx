@@ -63,8 +63,49 @@ export default function PublicClassPage() {
         <h2 className="text-xs tracking-[0.25em] uppercase text-muted">
           Lista de salida
         </h2>
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[560px] text-left text-sm">
+
+        {/* Móvil: tarjetas */}
+        <ul className="mt-4 divide-y divide-line border-y border-line md:hidden">
+          {entries.map((e) => {
+            const a = db.athletes.find((x) => x.id === e.athlete_id);
+            const h = db.horses.find((x) => x.id === e.horse_id);
+            const r = db.results.find((x) => x.entry_id === e.id);
+            const faultsLabel =
+              r?.status === "ok"
+                ? String(r.faults)
+                : r?.status !== "pending"
+                  ? r?.status.toUpperCase()
+                  : "—";
+            const timeLabel =
+              r?.status === "ok" && r.time_seconds != null
+                ? r.time_seconds.toFixed(2)
+                : "—";
+            return (
+              <li key={e.id} className="flex gap-3 py-4">
+                <div className="w-12 shrink-0 text-center">
+                  <p className="text-[10px] tracking-wider text-muted uppercase">
+                    Ord
+                  </p>
+                  <p className="font-display text-lg">{e.start_order}</p>
+                  <p className="mt-1 font-semibold text-turf">{e.bib ?? "—"}</p>
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">
+                    {a ? `${a.first_name} ${a.last_name}` : "—"}
+                  </p>
+                  <p className="truncate text-sm text-muted">{h?.name ?? "—"}</p>
+                  <p className="mt-2 tabular-nums text-sm text-muted">
+                    {faultsLabel} · {timeLabel}
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+
+        {/* Escritorio: tabla */}
+        <div className="mt-4 hidden overflow-x-auto md:block">
+          <table className="w-full text-left text-sm">
             <thead className="text-xs tracking-wider text-muted uppercase">
               <tr className="border-b border-line">
                 <th className="py-3 pr-3">Ord</th>
@@ -115,16 +156,16 @@ export default function PublicClassPage() {
                 return (
                   <li
                     key={entry.id}
-                    className="flex items-center justify-between gap-3 py-3 text-sm"
+                    className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-3 text-sm"
                   >
-                    <span>
+                    <span className="min-w-0">
                       <span className="mr-3 font-display text-lg text-brass">
                         {result?.rank ?? idx + 1}
                       </span>
                       {a ? `${a.first_name} ${a.last_name}` : "—"}
                       <span className="text-muted"> · {h?.name}</span>
                     </span>
-                    <span className="tabular-nums text-muted">
+                    <span className="shrink-0 tabular-nums text-muted">
                       {result?.faults} / {result?.time_seconds?.toFixed(2)}
                     </span>
                   </li>

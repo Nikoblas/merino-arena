@@ -17,7 +17,8 @@ npm run dev
 
 Abre [http://localhost:3000](http://localhost:3000).
 
-Demo login: `demo@equipomerino.com` → panel en `/app`.
+Con Supabase: usa `/signup` o `/login` con tu cuenta real.  
+Modo demo local (sin env): `demo@equipomerino.com` / `demo-local`.
 
 ## Despliegue público gratis
 

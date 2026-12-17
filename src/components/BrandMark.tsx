@@ -10,7 +10,7 @@ type Props = {
 const sizes = {
   sm: { mark: 28, title: "text-lg", gap: "gap-2" },
   md: { mark: 40, title: "text-2xl", gap: "gap-3" },
-  lg: { mark: 56, title: "text-4xl md:text-5xl", gap: "gap-4" },
+  lg: { mark: 56, title: "text-3xl sm:text-4xl md:text-5xl", gap: "gap-3 sm:gap-4" },
 };
 
 export function BrandMark({

@@ -110,20 +110,51 @@ export default function TimingPage() {
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-ink text-chalk">
       <header className="flex items-center justify-between gap-3 border-b border-chalk/15 px-4 py-3 md:px-6">
-        <div>
+        <div className="min-w-0">
           <Link
             href={`/app/${params.org}/shows/${show.id}`}
             className="text-xs tracking-wide text-chalk/60 hover:text-chalk"
           >
             ← Volver
           </Link>
-          <p className="font-display mt-1 text-xl tracking-wide">{klass.name}</p>
+          <p className="font-display mt-1 truncate text-lg tracking-wide sm:text-xl">
+            {klass.name}
+          </p>
         </div>
-        <LiveBadge />
+        <div className="shrink-0">
+          <LiveBadge />
+        </div>
       </header>
 
-      <div className="grid flex-1 gap-0 md:grid-cols-[280px_1fr]">
-        <aside className="overflow-y-auto border-b border-chalk/15 md:border-b-0 md:border-r">
+      {/* Móvil: selector horizontal de dorsales */}
+      <div className="border-b border-chalk/15 md:hidden">
+        <div className="flex gap-2 overflow-x-auto px-3 py-3">
+          {entries.map((e) => {
+            const selected = e.id === active?.id;
+            const r = db.results.find((x) => x.entry_id === e.id);
+            const done = r?.status && r.status !== "pending";
+            return (
+              <button
+                key={e.id}
+                type="button"
+                onClick={() => selectEntry(e.id)}
+                className={`shrink-0 border px-3 py-2 text-sm tabular-nums ${
+                  selected
+                    ? "border-brass bg-brass/15 text-brass"
+                    : done
+                      ? "border-chalk/20 text-chalk/45"
+                      : "border-chalk/25 text-chalk"
+                }`}
+              >
+                {e.bib ?? e.start_order}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="grid min-h-0 flex-1 gap-0 md:grid-cols-[280px_1fr]">
+        <aside className="hidden overflow-y-auto border-r border-chalk/15 md:block">
           <ul>
             {entries.map((e) => {
               const a = db.athletes.find((x) => x.id === e.athlete_id);
@@ -156,15 +187,15 @@ export default function TimingPage() {
           </ul>
         </aside>
 
-        <section className="flex flex-col items-center justify-center px-4 py-8">
+        <section className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-6 md:py-8">
           <div key={active?.id} className="dorsal-swap text-center">
             <p className="text-xs tracking-[0.3em] uppercase text-chalk/50">
               Dorsal
             </p>
-            <p className="font-display mt-2 text-6xl text-brass md:text-8xl">
+            <p className="font-display mt-2 text-5xl text-brass sm:text-6xl md:text-8xl">
               {active?.bib ?? "—"}
             </p>
-            <p className="mt-4 text-xl md:text-2xl">
+            <p className="mt-3 text-lg md:mt-4 md:text-2xl">
               {athlete
                 ? `${athlete.first_name} ${athlete.last_name}`
                 : "Selecciona salida"}
@@ -172,16 +203,16 @@ export default function TimingPage() {
             <p className="mt-1 text-chalk/60">{horse?.name}</p>
           </div>
 
-          <p className="font-display mt-10 tabular-nums text-6xl tracking-wider md:text-8xl">
+          <p className="font-display mt-6 tabular-nums text-5xl tracking-wider sm:mt-10 sm:text-6xl md:text-8xl">
             {secs}
           </p>
 
-          <div className="mt-8 flex flex-wrap justify-center gap-2">
+          <div className="mt-6 flex w-full max-w-md flex-wrap justify-center gap-2 sm:mt-8">
             {!running ? (
               <button
                 type="button"
                 onClick={start}
-                className="bg-live px-8 py-4 text-sm font-semibold tracking-wide"
+                className="min-w-[7rem] flex-1 bg-live px-6 py-3.5 text-sm font-semibold tracking-wide sm:flex-none sm:px-8 sm:py-4"
               >
                 Start
               </button>
@@ -189,7 +220,7 @@ export default function TimingPage() {
               <button
                 type="button"
                 onClick={stop}
-                className="bg-brass px-8 py-4 text-sm font-semibold tracking-wide text-ink"
+                className="min-w-[7rem] flex-1 bg-brass px-6 py-3.5 text-sm font-semibold tracking-wide text-ink sm:flex-none sm:px-8 sm:py-4"
               >
                 Stop
               </button>
@@ -197,26 +228,26 @@ export default function TimingPage() {
             <button
               type="button"
               onClick={reset}
-              className="border border-chalk/30 px-6 py-4 text-sm"
+              className="border border-chalk/30 px-5 py-3.5 text-sm sm:px-6 sm:py-4"
             >
               Reset
             </button>
             <button
               type="button"
               onClick={() => setFaults((f) => f + 4)}
-              className="border border-chalk/30 px-6 py-4 text-sm"
+              className="border border-chalk/30 px-5 py-3.5 text-sm sm:px-6 sm:py-4"
             >
               +4 faltas ({faults})
             </button>
             <button
               type="button"
               onClick={saveOk}
-              className="bg-turf-mid px-6 py-4 text-sm font-semibold"
+              className="bg-turf-mid px-5 py-3.5 text-sm font-semibold sm:px-6 sm:py-4"
             >
               Guardar
             </button>
           </div>
-          <div className="mt-4 flex gap-2 text-xs">
+          <div className="mt-4 flex flex-wrap justify-center gap-x-3 gap-y-2 text-xs">
             <button type="button" onClick={() => saveStatus("dns")} className="underline">
               DNS
             </button>

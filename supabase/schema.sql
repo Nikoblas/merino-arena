@@ -3,6 +3,8 @@
 
 create extension if not exists "pgcrypto";
 
+grant usage on schema public to anon, authenticated, service_role;
+
 -- Profiles
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,

@@ -106,3 +106,20 @@ body {
 .table-row:hover {
   background: color-mix(in srgb, var(--turf) 4%, transparent);
 }
+
+.scrollbar-none {
+  scrollbar-width: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* Evita zoom automático de iOS en campos de formulario */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
