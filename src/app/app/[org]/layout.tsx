@@ -3,12 +3,14 @@
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { isPlatformAdminEmail } from "@/lib/platform-admin";
 import { getSupabaseBrowser, hasSupabaseEnv } from "@/lib/supabase/browser";
 
 export default function OrgLayout({ children }: { children: React.ReactNode }) {
   const params = useParams<{ org: string }>();
   const router = useRouter();
   const [orgName, setOrgName] = useState<string>("");
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const [ok, setOk] = useState(false);
 
   useEffect(() => {
@@ -25,6 +27,10 @@ export default function OrgLayout({ children }: { children: React.ReactNode }) {
         router.replace("/login");
         return;
       }
+      const email = sessionData.session.user.email;
+      const platformAdmin = isPlatformAdminEmail(email);
+      setIsPlatformAdmin(platformAdmin);
+
       const { data: org } = await sb
         .from("organizations")
         .select("id, name, slug")
@@ -34,15 +40,17 @@ export default function OrgLayout({ children }: { children: React.ReactNode }) {
         router.replace("/app");
         return;
       }
-      const { data: membership } = await sb
-        .from("memberships")
-        .select("id")
-        .eq("organization_id", org.id)
-        .eq("user_id", sessionData.session.user.id)
-        .maybeSingle();
-      if (!membership) {
-        router.replace("/app");
-        return;
+      if (!platformAdmin) {
+        const { data: membership } = await sb
+          .from("memberships")
+          .select("id")
+          .eq("organization_id", org.id)
+          .eq("user_id", sessionData.session.user.id)
+          .maybeSingle();
+        if (!membership) {
+          router.replace("/app");
+          return;
+        }
       }
       setOrgName(org.name);
       setOk(true);
@@ -58,7 +66,11 @@ export default function OrgLayout({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AppShell orgSlug={params.org} orgName={orgName}>
+    <AppShell
+      orgSlug={params.org}
+      orgName={orgName}
+      isPlatformAdmin={isPlatformAdmin}
+    >
       {children}
     </AppShell>
   );

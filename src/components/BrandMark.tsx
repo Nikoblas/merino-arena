@@ -4,7 +4,6 @@ type Props = {
   href?: string | null;
   tone?: "light" | "dark";
   size?: "sm" | "md" | "lg";
-  showTag?: boolean;
 };
 
 const sizes = {
@@ -17,7 +16,6 @@ export function BrandMark({
   href = "/",
   tone = "dark",
   size = "md",
-  showTag = false,
 }: Props) {
   const s = sizes[size];
   const color = tone === "light" ? "text-chalk" : "text-ink";
@@ -59,11 +57,6 @@ export function BrandMark({
         <span className="mt-1 text-[0.65em] font-medium tracking-[0.42em] uppercase opacity-80">
           Arena
         </span>
-        {showTag ? (
-          <span className="mt-2 text-[10px] tracking-[0.2em] uppercase text-brass">
-            Equipo Merino
-          </span>
-        ) : null}
       </span>
     </span>
   );

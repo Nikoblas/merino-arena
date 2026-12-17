@@ -7,7 +7,7 @@ import { HomeShows } from "@/components/HomeShows";
 export default function Home() {
   return (
     <div className="flex flex-1 flex-col">
-      <section className="relative min-h-[100svh] overflow-hidden bg-ink text-chalk">
+      <section className="relative min-h-[58svh] overflow-hidden bg-ink text-chalk md:min-h-[64svh]">
         <Image
           src="/brand/hero-arena.jpg"
           alt=""
@@ -18,13 +18,13 @@ export default function Home() {
         />
         <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/55 to-ink/25" />
         <SiteHeader tone="light" />
-        <div className="relative z-10 flex min-h-[100svh] flex-col justify-end px-5 pb-16 pt-28 md:px-10 md:pb-20">
+        <div className="relative z-10 flex min-h-[58svh] flex-col justify-end px-5 pb-12 pt-24 md:min-h-[64svh] md:px-10 md:pb-14">
           <div className="brand-enter max-w-3xl">
-            <BrandMark href={null} tone="light" size="lg" showTag />
-            <p className="mt-8 max-w-xl text-lg leading-relaxed text-chalk/85 md:text-xl">
-              Concursos en vivo. Listas, tiempos y balance en un solo sitio.
+            <BrandMark href={null} tone="light" size="lg" />
+            <p className="mt-6 max-w-xl text-lg leading-relaxed text-chalk/85 md:text-xl">
+              Concursos en vivo. Listas, tiempos y resultados en un solo sitio.
             </p>
-            <div className="mt-10">
+            <div className="mt-8">
               <Link
                 href="/#concursos"
                 className="inline-block bg-brass px-6 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-brass-dim"
@@ -36,27 +36,23 @@ export default function Home() {
         </div>
       </section>
 
-      <section id="concursos" className="px-5 py-16 md:px-10 md:py-24">
+      <section id="concursos" className="px-5 py-10 md:px-10 md:py-14">
         <div className="mx-auto max-w-5xl">
-          <p className="text-xs font-medium tracking-[0.28em] uppercase text-muted">
-            Público
-          </p>
-          <h2 className="font-display mt-3 text-3xl tracking-wide md:text-4xl">
-            Concursos publicados
+          <h2 className="font-display text-3xl tracking-wide md:text-4xl">
+            Concursos
           </h2>
-          <p className="mt-3 max-w-xl text-muted">
+          <p className="mt-2 max-w-xl text-muted">
             Listas de salida y resultados en directo. Sin login.
           </p>
-          <div className="mt-10">
+          <div className="mt-8">
             <HomeShows />
           </div>
         </div>
       </section>
 
-      <footer className="mt-auto border-t border-line px-5 py-8 md:px-10">
-        <div className="mx-auto flex max-w-5xl flex-col gap-2 text-sm text-muted md:flex-row md:items-center md:justify-between">
+      <footer className="mt-auto border-t border-line px-5 py-6 md:px-10">
+        <div className="mx-auto max-w-5xl">
           <BrandMark size="sm" />
-          <p>Equipo Merino · Merino Arena</p>
         </div>
       </footer>
     </div>

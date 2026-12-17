@@ -8,10 +8,12 @@ import { getSupabaseBrowser } from "@/lib/supabase/browser";
 export function AppShell({
   orgSlug,
   orgName,
+  isPlatformAdmin = false,
   children,
 }: {
   orgSlug: string;
   orgName?: string;
+  isPlatformAdmin?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -23,6 +25,9 @@ export function AppShell({
     { href: `${base}/athletes`, label: "Atletas" },
     { href: `${base}/horses`, label: "Caballos" },
     { href: `${base}/clubs`, label: "Clubes" },
+    ...(isPlatformAdmin
+      ? [{ href: `${base}/users`, label: "Usuarios" }]
+      : []),
   ];
 
   async function logout() {

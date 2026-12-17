@@ -18,8 +18,7 @@ export const metadata: Metadata = {
     default: "Merino Arena",
     template: "%s · Merino Arena",
   },
-  description:
-    "Concursos en vivo. Listas, tiempos y balance — Equipo Merino.",
+  description: "Concursos en vivo. Listas, tiempos y resultados.",
   icons: {
     icon: "/brand/merino-arena-mark.svg",
   },

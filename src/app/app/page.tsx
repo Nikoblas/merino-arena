@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
+import { isPlatformAdminEmail } from "@/lib/platform-admin";
 import { getSupabaseBrowser, hasSupabaseEnv } from "@/lib/supabase/browser";
 
 type Org = { id: string; name: string; slug: string };
@@ -30,6 +31,25 @@ export default function AppIndexPage() {
         return;
       }
       const userId = sessionData.session.user.id;
+      const platformAdmin = isPlatformAdminEmail(
+        sessionData.session.user.email,
+      );
+
+      if (platformAdmin) {
+        const { data: organizations, error: orgErr } = await sb
+          .from("organizations")
+          .select("id,name,slug")
+          .order("name");
+        if (orgErr) {
+          setError(orgErr.message);
+          setLoading(false);
+          return;
+        }
+        setOrgs((organizations || []) as Org[]);
+        setLoading(false);
+        return;
+      }
+
       const { data: memberships, error: memErr } = await sb
         .from("memberships")
         .select("organization_id")
@@ -90,11 +110,8 @@ export default function AppIndexPage() {
       </ul>
       {orgs.length === 0 ? (
         <p className="mt-6 text-muted">
-          No tienes organizaciones.{" "}
-          <Link href="/signup" className="text-turf underline">
-            Crea una
-          </Link>
-          .
+          No tienes acceso a ninguna organización. Pide al administrador que te
+          dé de alta.
         </p>
       ) : null}
     </main>

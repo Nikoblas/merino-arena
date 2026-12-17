@@ -17,15 +17,15 @@ npm run dev
 
 Abre [http://localhost:3000](http://localhost:3000).
 
-Con Supabase: usa `/signup` o `/login` con tu cuenta real.  
-Modo demo local (sin env): `demo@equipomerino.com` / `demo-local`.
+Admin de plataforma: `amerino.amenabar@gmail.com` (Aitor).  
+El alta pública está desactivada; los usuarios se crean desde `/app/[org]/users`.
 
 ## Despliegue público gratis
 
 ### 1. Supabase
 1. Crea proyecto en [supabase.com](https://supabase.com) (free).
-2. SQL Editor → pega y ejecuta [`supabase/schema.sql`](supabase/schema.sql).
-3. Settings → API → copia `Project URL` y `anon public` key.
+2. SQL Editor → ejecuta [`supabase/schema.sql`](supabase/schema.sql) y luego [`supabase/admin-users.sql`](supabase/admin-users.sql).
+3. Settings → API → copia `Project URL`, `anon public` y `service_role` (secret).
 
 ### 2. Vercel
 1. Sube este repo a GitHub / Git.
@@ -33,6 +33,7 @@ Modo demo local (sin env): `demo@equipomerino.com` / `demo-local`.
 3. Environment Variables:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY` (solo servidor; para crear usuarios)
 4. Deploy → URL pública tipo `https://merino-arena.vercel.app`.
 
 Cualquiera ve concursos publicados. El panel `/app` requiere login.
@@ -44,8 +45,9 @@ Cualquiera ve concursos publicados. El panel `/app` requiere login.
 | `/` | Landing + concursos públicos |
 | `/s/[slug]` | Concurso público |
 | `/s/[slug]/c/[id]` | Lista / resultados |
-| `/login` `/signup` | Acceso organizadores |
+| `/login` | Acceso organizadores |
 | `/app/[org]/shows` | Gestión |
+| `/app/[org]/users` | Usuarios (solo admin plataforma) |
 | `.../timing` | Cronómetro |
 | `.../balance` | Cargos y pagos |
 
