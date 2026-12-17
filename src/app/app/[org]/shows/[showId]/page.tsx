@@ -4,7 +4,7 @@ import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { getSupabaseBrowser } from "@/lib/supabase/browser";
-import type { Athlete, Class, Club, Entry, Horse, Show, ShowDay } from "@/lib/types";
+import type { Class, Entry, Show, ShowDay } from "@/lib/types";
 
 type EntryRow = Entry & {
   athletes?: { first_name: string; last_name: string } | null;
@@ -22,9 +22,6 @@ export default function ShowDetailPage() {
   const [days, setDays] = useState<ShowDay[]>([]);
   const [classes, setClasses] = useState<Class[]>([]);
   const [entries, setEntries] = useState<EntryRow[]>([]);
-  const [athletes, setAthletes] = useState<Athlete[]>([]);
-  const [horses, setHorses] = useState<Horse[]>([]);
-  const [clubs, setClubs] = useState<Club[]>([]);
 
   const [editingShow, setEditingShow] = useState(false);
   const [editName, setEditName] = useState("");
@@ -44,10 +41,11 @@ export default function ShowDetailPage() {
   const [editingClassId, setEditingClassId] = useState<string | null>(null);
   const [editClassName, setEditClassName] = useState("");
   const [editClassHeight, setEditClassHeight] = useState("");
-
-  const [entryClassId, setEntryClassId] = useState("");
-  const [athleteId, setAthleteId] = useState("");
-  const [horseId, setHorseId] = useState("");
+  const [editClassDayId, setEditClassDayId] = useState("");
+  const [editClassTime, setEditClassTime] = useState("");
+  const [addTime, setAddTime] = useState("");
+  const [scheduleStart, setScheduleStart] = useState("09:00");
+  const [scheduleInterval, setScheduleInterval] = useState("30");
 
   const selectedAddDayId = addDayId || filterDayId || days[0]?.id || "";
 
@@ -64,11 +62,43 @@ export default function ShowDetailPage() {
       .slice()
       .sort((a, b) => {
         const da = days.find((d) => d.id === a.show_day_id)?.sort_order ?? 0;
-        const db = days.find((d) => d.id === b.show_day_id)?.sort_order ?? 0;
-        if (da !== db) return da - db;
+        const dbOrd = days.find((d) => d.id === b.show_day_id)?.sort_order ?? 0;
+        if (da !== dbOrd) return da - dbOrd;
         return a.sort_order - b.sort_order;
       });
   }, [classes, days, filterDayId, filterQuery]);
+
+  function toLocalInput(iso?: string | null) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function formatClassTime(iso?: string | null) {
+    if (!iso) return null;
+    try {
+      return new Date(iso).toLocaleTimeString("es-ES", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  function buildScheduledAt(dayId: string, timeOrLocal: string) {
+    if (!timeOrLocal) return null;
+    if (timeOrLocal.includes("T")) {
+      const d = new Date(timeOrLocal);
+      return Number.isNaN(d.getTime()) ? null : d.toISOString();
+    }
+    const day = days.find((d) => d.id === dayId);
+    if (!day?.day_date) return null;
+    const d = new Date(`${day.day_date}T${timeOrLocal}:00`);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
 
   const load = useCallback(async () => {
     if (!sb) {
@@ -95,7 +125,7 @@ export default function ShowDetailPage() {
     setEditStarts(showRow.starts_on || "");
     setEditEnds(showRow.ends_on || "");
 
-    const [dRes, cRes, aRes, hRes, clRes] = await Promise.all([
+    const [dRes, cRes] = await Promise.all([
       sb
         .from("show_days")
         .select("*")
@@ -106,29 +136,11 @@ export default function ShowDetailPage() {
         .select("*")
         .eq("show_id", showRow.id)
         .order("sort_order"),
-      sb
-        .from("athletes")
-        .select("*")
-        .eq("organization_id", showRow.organization_id)
-        .order("last_name"),
-      sb
-        .from("horses")
-        .select("*")
-        .eq("organization_id", showRow.organization_id)
-        .order("name"),
-      sb
-        .from("clubs")
-        .select("*")
-        .eq("organization_id", showRow.organization_id)
-        .order("name"),
     ]);
 
     const classRows = (cRes.data || []) as Class[];
     setDays((dRes.data || []) as ShowDay[]);
     setClasses(classRows);
-    setAthletes((aRes.data || []) as Athlete[]);
-    setHorses((hRes.data || []) as Horse[]);
-    setClubs((clRes.data || []) as Club[]);
 
     const classIds = classRows.map((c) => c.id);
     if (classIds.length) {
@@ -205,6 +217,7 @@ export default function ShowDetailPage() {
       show_day_id: selectedAddDayId,
       name: className.trim(),
       height_cm: Number(height) || null,
+      scheduled_at: buildScheduledAt(selectedAddDayId, addTime),
       is_published: false,
       status: "scheduled",
       sort_order: classes.filter((c) => c.show_day_id === selectedAddDayId)
@@ -215,6 +228,7 @@ export default function ShowDetailPage() {
       return;
     }
     setClassName("");
+    setAddTime("");
     if (filterDayId && filterDayId !== selectedAddDayId) {
       setFilterDayId(selectedAddDayId);
     }
@@ -224,11 +238,16 @@ export default function ShowDetailPage() {
   async function saveClassEdit(e: FormEvent) {
     e.preventDefault();
     if (!sb || !editingClassId) return;
+    const dayForTime = editClassDayId || selectedAddDayId;
     const { error: err } = await sb
       .from("classes")
       .update({
         name: editClassName.trim(),
         height_cm: editClassHeight === "" ? null : Number(editClassHeight),
+        show_day_id: dayForTime || undefined,
+        scheduled_at: editClassTime
+          ? new Date(editClassTime).toISOString()
+          : null,
       })
       .eq("id", editingClassId);
     if (err) {
@@ -236,6 +255,77 @@ export default function ShowDetailPage() {
       return;
     }
     setEditingClassId(null);
+    await load();
+  }
+
+  async function moveClass(classId: string, direction: -1 | 1) {
+    if (!sb) return;
+    const current = classes.find((c) => c.id === classId);
+    if (!current) return;
+    const siblings = classes
+      .filter((c) => c.show_day_id === current.show_day_id)
+      .sort((a, b) => a.sort_order - b.sort_order);
+    const idx = siblings.findIndex((c) => c.id === classId);
+    const swapIdx = idx + direction;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= siblings.length) return;
+    const a = siblings[idx];
+    const b = siblings[swapIdx];
+    const { error: e1 } = await sb
+      .from("classes")
+      .update({ sort_order: b.sort_order })
+      .eq("id", a.id);
+    const { error: e2 } = await sb
+      .from("classes")
+      .update({ sort_order: a.sort_order })
+      .eq("id", b.id);
+    if (e1 || e2) {
+      setError(e1?.message || e2?.message || "No se pudo reordenar");
+      return;
+    }
+    await load();
+  }
+
+  async function applyDaySchedule() {
+    if (!sb) return;
+    const dayId = filterDayId || selectedAddDayId;
+    if (!dayId) {
+      setError("Elige un día en el filtro para generar horarios.");
+      return;
+    }
+    const day = days.find((d) => d.id === dayId);
+    if (!day?.day_date) return;
+    const interval = Math.max(1, Number(scheduleInterval) || 30);
+    const [hh, mm] = scheduleStart.split(":").map(Number);
+    if (Number.isNaN(hh) || Number.isNaN(mm)) {
+      setError("Hora de inicio no válida");
+      return;
+    }
+    const ordered = classes
+      .filter((c) => c.show_day_id === dayId)
+      .sort((a, b) => a.sort_order - b.sort_order);
+    if (ordered.length === 0) return;
+    if (
+      !confirm(
+        `¿Asignar horarios a ${ordered.length} pruebas del ${day.label || day.day_date} desde ${scheduleStart} cada ${interval} min?`,
+      )
+    ) {
+      return;
+    }
+    let cursor = new Date(`${day.day_date}T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00`);
+    for (let i = 0; i < ordered.length; i++) {
+      const { error: err } = await sb
+        .from("classes")
+        .update({
+          scheduled_at: cursor.toISOString(),
+          sort_order: i,
+        })
+        .eq("id", ordered[i].id);
+      if (err) {
+        setError(err.message);
+        return;
+      }
+      cursor = new Date(cursor.getTime() + interval * 60_000);
+    }
     await load();
   }
 
@@ -256,49 +346,6 @@ export default function ShowDetailPage() {
       setError(err.message);
       return;
     }
-    await load();
-  }
-
-  async function createEntry(e: FormEvent) {
-    e.preventDefault();
-    if (!sb || !entryClassId || !athleteId || !horseId) return;
-    const athlete = athletes.find((a) => a.id === athleteId);
-    const existing = entriesByClass[entryClassId] || [];
-    const { error: err } = await sb.from("entries").insert({
-      class_id: entryClassId,
-      athlete_id: athleteId,
-      horse_id: horseId,
-      club_id: athlete?.club_id ?? null,
-      start_order: existing.length + 1,
-      bib: existing.length + 1,
-    });
-    if (err) {
-      setError(err.message);
-      return;
-    }
-    const { data: inserted } = await sb
-      .from("entries")
-      .select("id")
-      .eq("class_id", entryClassId)
-      .eq("athlete_id", athleteId)
-      .eq("horse_id", horseId)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (inserted?.id) {
-      await sb.from("results").upsert({
-        entry_id: inserted.id,
-        faults: 0,
-        status: "pending",
-      });
-    }
-    await load();
-  }
-
-  async function deleteEntry(id: string) {
-    if (!sb) return;
-    if (!confirm("¿Quitar esta inscripción?")) return;
-    await sb.from("entries").delete().eq("id", id);
     await load();
   }
 
@@ -324,21 +371,14 @@ export default function ShowDetailPage() {
     <div className="space-y-12">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <p className="text-xs tracking-[0.25em] uppercase text-muted">
-            Concurso
-          </p>
+          <h1 className="font-display text-3xl tracking-wide">Pruebas</h1>
           {!editingShow ? (
-            <>
-              <h1 className="font-display mt-2 text-3xl tracking-wide">
-                {show.name}
-              </h1>
-              <p className="mt-2 text-sm text-muted">
-                {[show.venue, show.starts_on, `/s/${show.slug}`]
-                  .filter(Boolean)
-                  .join(" · ")}
-                {show.is_published ? " · publicado" : " · borrador"}
-              </p>
-            </>
+            <p className="mt-2 text-sm text-muted">
+              {[show.venue, show.starts_on, `/s/${show.slug}`]
+                .filter(Boolean)
+                .join(" · ")}
+              {show.is_published ? " · publicado" : " · borrador"}
+            </p>
           ) : (
             <form onSubmit={saveShow} className="mt-3 grid max-w-xl gap-2">
               <input
@@ -396,12 +436,6 @@ export default function ShowDetailPage() {
             </button>
           ) : null}
           <Link
-            href={`/app/${params.org}/shows/${show.id}/balance`}
-            className="border border-line px-4 py-2 text-sm hover:bg-chalk-dim"
-          >
-            Balance
-          </Link>
-          <Link
             href={`/s/${show.slug}`}
             className="bg-ink px-4 py-2 text-sm text-chalk hover:bg-turf"
           >
@@ -456,7 +490,7 @@ export default function ShowDetailPage() {
           </p>
         </div>
 
-        <div className="mt-4 grid gap-2 border border-line bg-chalk-dim/30 p-3 md:grid-cols-[1fr_1fr]">
+        <div className="mt-4 grid gap-2 border border-line bg-chalk-dim/30 p-3 md:grid-cols-[1fr_1fr_auto_auto_auto]">
           <label className="block text-xs tracking-[0.18em] uppercase text-muted">
             Filtrar por día
             <select
@@ -481,11 +515,41 @@ export default function ShowDetailPage() {
               onChange={(e) => setFilterQuery(e.target.value)}
             />
           </label>
+          <label className="block text-xs tracking-[0.18em] uppercase text-muted">
+            Inicio
+            <input
+              type="time"
+              className="mt-1 w-full border border-line bg-chalk px-3 py-2 text-sm text-ink normal-case tracking-normal"
+              value={scheduleStart}
+              onChange={(e) => setScheduleStart(e.target.value)}
+            />
+          </label>
+          <label className="block text-xs tracking-[0.18em] uppercase text-muted">
+            Intervalo
+            <input
+              type="number"
+              min={1}
+              className="mt-1 w-full border border-line bg-chalk px-3 py-2 text-sm text-ink normal-case tracking-normal"
+              value={scheduleInterval}
+              onChange={(e) => setScheduleInterval(e.target.value)}
+              title="Minutos entre pruebas"
+            />
+          </label>
+          <div className="flex items-end">
+            <button
+              type="button"
+              className="w-full border border-line bg-ink px-3 py-2 text-sm text-chalk hover:bg-turf"
+              onClick={() => void applyDaySchedule()}
+              title="Requiere un día seleccionado en el filtro"
+            >
+              Generar horarios
+            </button>
+          </div>
         </div>
 
         <form
           onSubmit={createClass}
-          className="mt-3 grid gap-2 md:grid-cols-[1fr_1fr_120px_auto]"
+          className="mt-3 grid gap-2 md:grid-cols-[1fr_1fr_100px_110px_auto]"
         >
           <select
             className="border border-line bg-chalk px-3 py-2"
@@ -512,6 +576,13 @@ export default function ShowDetailPage() {
             value={height}
             onChange={(e) => setHeight(e.target.value)}
           />
+          <input
+            type="time"
+            className="border border-line bg-chalk px-3 py-2"
+            value={addTime}
+            onChange={(e) => setAddTime(e.target.value)}
+            title="Hora de inicio"
+          />
           <button type="submit" className="bg-turf px-4 py-2 text-sm text-chalk">
             Añadir
           </button>
@@ -529,13 +600,30 @@ export default function ShowDetailPage() {
                       {editing ? (
                         <form
                           onSubmit={saveClassEdit}
-                          className="grid max-w-lg gap-2"
+                          className="grid max-w-xl gap-2 md:grid-cols-2"
                         >
                           <input
-                            className="border border-line bg-chalk px-3 py-2"
+                            className="border border-line bg-chalk px-3 py-2 md:col-span-2"
                             value={editClassName}
                             onChange={(e) => setEditClassName(e.target.value)}
                             required
+                          />
+                          <select
+                            className="border border-line bg-chalk px-3 py-2"
+                            value={editClassDayId}
+                            onChange={(e) => setEditClassDayId(e.target.value)}
+                          >
+                            {days.map((d) => (
+                              <option key={d.id} value={d.id}>
+                                {d.label || d.day_date}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="datetime-local"
+                            className="border border-line bg-chalk px-3 py-2"
+                            value={editClassTime}
+                            onChange={(e) => setEditClassTime(e.target.value)}
                           />
                           <input
                             className="border border-line bg-chalk px-3 py-2"
@@ -543,7 +631,7 @@ export default function ShowDetailPage() {
                             value={editClassHeight}
                             onChange={(e) => setEditClassHeight(e.target.value)}
                           />
-                          <div className="flex gap-2">
+                          <div className="flex gap-2 md:col-span-2">
                             <button
                               type="submit"
                               className="bg-ink px-3 py-2 text-sm text-chalk"
@@ -566,11 +654,13 @@ export default function ShowDetailPage() {
                           </p>
                           <p className="mt-1 text-sm text-muted">
                             {day?.label || day?.day_date}
+                            {formatClassTime(c.scheduled_at)
+                              ? ` · ${formatClassTime(c.scheduled_at)}`
+                              : " · sin hora"}
                             {c.height_cm != null
                               ? ` · ${c.height_cm === 0 ? "Cruzadas" : `${c.height_cm} cm`}`
                               : ""}
                             {c.is_published ? " · publicada" : " · borrador"}
-                            {` · ${c.status}`}
                             {` · ${classEntries.length} salidas`}
                           </p>
                         </>
@@ -580,6 +670,22 @@ export default function ShowDetailPage() {
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
+                          className="border border-line px-2 py-2 text-sm"
+                          title="Subir"
+                          onClick={() => void moveClass(c.id, -1)}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          className="border border-line px-2 py-2 text-sm"
+                          title="Bajar"
+                          onClick={() => void moveClass(c.id, 1)}
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
                           className="border border-line px-3 py-2 text-sm"
                           onClick={() => {
                             setEditingClassId(c.id);
@@ -587,6 +693,8 @@ export default function ShowDetailPage() {
                             setEditClassHeight(
                               c.height_cm != null ? String(c.height_cm) : "",
                             );
+                            setEditClassDayId(c.show_day_id);
+                            setEditClassTime(toLocalInput(c.scheduled_at));
                           }}
                         >
                           Editar
@@ -598,6 +706,12 @@ export default function ShowDetailPage() {
                         >
                           {c.is_published ? "Ocultar" : "Publicar"}
                         </button>
+                        <Link
+                          href={`/app/${params.org}/shows/${show.id}/ordenes`}
+                          className="border border-line px-3 py-2 text-sm hover:bg-chalk-dim"
+                        >
+                          Órdenes
+                        </Link>
                         <Link
                           href={`/app/${params.org}/shows/${show.id}/classes/${c.id}/timing`}
                           className="bg-ink px-3 py-2 text-sm text-chalk"
@@ -615,54 +729,17 @@ export default function ShowDetailPage() {
                     ) : null}
                   </div>
 
-                  <div className="mt-4 overflow-x-auto">
-                    <table className="w-full min-w-[480px] text-left text-sm">
-                      <thead className="text-xs tracking-wider text-muted uppercase">
-                        <tr>
-                          <th className="py-2">Ord</th>
-                          <th>Dorsal</th>
-                          <th>Jinete</th>
-                          <th>Caballo</th>
-                          <th>Club</th>
-                          <th />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {classEntries.map((e) => (
-                          <tr key={e.id} className="table-row">
-                            <td className="py-2">{e.start_order}</td>
-                            <td>{e.bib ?? "—"}</td>
-                            <td>
-                              {e.athletes
-                                ? `${e.athletes.first_name} ${e.athletes.last_name}`
-                                : "—"}
-                            </td>
-                            <td>{e.horses?.name ?? "—"}</td>
-                            <td>{e.clubs?.name ?? "—"}</td>
-                            <td className="text-right">
-                              <button
-                                type="button"
-                                className="text-xs text-live underline"
-                                onClick={() => void deleteEntry(e.id)}
-                              >
-                                Quitar
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                        {classEntries.length === 0 ? (
-                          <tr>
-                            <td
-                              colSpan={6}
-                              className="py-3 text-sm text-muted"
-                            >
-                              Sin inscripciones
-                            </td>
-                          </tr>
-                        ) : null}
-                      </tbody>
-                    </table>
-                  </div>
+                  <p className="mt-4 text-sm text-muted">
+                    {classEntries.length === 0
+                      ? "Sin inscripciones · "
+                      : `${classEntries.length} inscritos · `}
+                    <Link
+                      href={`/app/${params.org}/shows/${show.id}/inscripciones`}
+                      className="text-turf underline"
+                    >
+                      Gestionar en Inscripciones
+                    </Link>
+                  </p>
                 </li>
               );
             })}
@@ -677,62 +754,6 @@ export default function ShowDetailPage() {
             </li>
           ) : null}
         </ul>
-      </section>
-
-      <section>
-        <h2 className="font-display text-2xl tracking-wide">Inscribir</h2>
-        <form
-          onSubmit={createEntry}
-          className="mt-4 grid gap-2 md:grid-cols-2 lg:grid-cols-4"
-        >
-          <select
-            className="border border-line bg-chalk px-3 py-2"
-            value={entryClassId}
-            onChange={(e) => setEntryClassId(e.target.value)}
-            required
-          >
-            <option value="">Prueba</option>
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <select
-            className="border border-line bg-chalk px-3 py-2"
-            value={athleteId}
-            onChange={(e) => setAthleteId(e.target.value)}
-            required
-          >
-            <option value="">Jinete</option>
-            {athletes.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.first_name} {a.last_name}
-              </option>
-            ))}
-          </select>
-          <select
-            className="border border-line bg-chalk px-3 py-2"
-            value={horseId}
-            onChange={(e) => setHorseId(e.target.value)}
-            required
-          >
-            <option value="">Caballo</option>
-            {horses.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.name}
-              </option>
-            ))}
-          </select>
-          <button type="submit" className="bg-turf px-4 py-2 text-sm text-chalk">
-            Inscribir
-          </button>
-        </form>
-        {athletes.length === 0 || horses.length === 0 ? (
-          <p className="mt-3 text-sm text-muted">
-            Primero crea jinetes y caballos en el menú superior.
-          </p>
-        ) : null}
       </section>
     </div>
   );
