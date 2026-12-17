@@ -36,7 +36,11 @@ export default function ShowDetailPage() {
   const [dayLabel, setDayLabel] = useState("");
   const [className, setClassName] = useState("");
   const [height, setHeight] = useState("120");
-  const [dayId, setDayId] = useState("");
+  /** Filtro de listado: "" = todos los días */
+  const [filterDayId, setFilterDayId] = useState("");
+  const [filterQuery, setFilterQuery] = useState("");
+  /** Día al que se añade una prueba nueva */
+  const [addDayId, setAddDayId] = useState("");
   const [editingClassId, setEditingClassId] = useState<string | null>(null);
   const [editClassName, setEditClassName] = useState("");
   const [editClassHeight, setEditClassHeight] = useState("");
@@ -45,7 +49,26 @@ export default function ShowDetailPage() {
   const [athleteId, setAthleteId] = useState("");
   const [horseId, setHorseId] = useState("");
 
-  const selectedDayId = dayId || days[0]?.id || "";
+  const selectedAddDayId = addDayId || filterDayId || days[0]?.id || "";
+
+  const filteredClasses = useMemo(() => {
+    const q = filterQuery.trim().toLowerCase();
+    return classes
+      .filter((c) => !filterDayId || c.show_day_id === filterDayId)
+      .filter((c) => {
+        if (!q) return true;
+        const day = days.find((d) => d.id === c.show_day_id);
+        const hay = `${c.name} ${c.height_cm ?? ""} ${day?.label ?? ""} ${day?.day_date ?? ""}`;
+        return hay.toLowerCase().includes(q);
+      })
+      .slice()
+      .sort((a, b) => {
+        const da = days.find((d) => d.id === a.show_day_id)?.sort_order ?? 0;
+        const db = days.find((d) => d.id === b.show_day_id)?.sort_order ?? 0;
+        if (da !== db) return da - db;
+        return a.sort_order - b.sort_order;
+      });
+  }, [classes, days, filterDayId, filterQuery]);
 
   const load = useCallback(async () => {
     if (!sb) {
@@ -176,21 +199,25 @@ export default function ShowDetailPage() {
 
   async function createClass(e: FormEvent) {
     e.preventDefault();
-    if (!sb || !show || !selectedDayId || !className.trim()) return;
+    if (!sb || !show || !selectedAddDayId || !className.trim()) return;
     const { error: err } = await sb.from("classes").insert({
       show_id: show.id,
-      show_day_id: selectedDayId,
+      show_day_id: selectedAddDayId,
       name: className.trim(),
       height_cm: Number(height) || null,
       is_published: false,
       status: "scheduled",
-      sort_order: classes.filter((c) => c.show_day_id === selectedDayId).length,
+      sort_order: classes.filter((c) => c.show_day_id === selectedAddDayId)
+        .length,
     });
     if (err) {
       setError(err.message);
       return;
     }
     setClassName("");
+    if (filterDayId && filterDayId !== selectedAddDayId) {
+      setFilterDayId(selectedAddDayId);
+    }
     await load();
   }
 
@@ -420,16 +447,51 @@ export default function ShowDetailPage() {
       <section>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h2 className="font-display text-2xl tracking-wide">Pruebas</h2>
-          <p className="text-sm text-muted">{classes.length} pruebas</p>
+          <p className="text-sm text-muted">
+            {filteredClasses.length}
+            {filteredClasses.length !== classes.length
+              ? ` de ${classes.length}`
+              : ""}{" "}
+            pruebas
+          </p>
         </div>
+
+        <div className="mt-4 grid gap-2 border border-line bg-chalk-dim/30 p-3 md:grid-cols-[1fr_1fr]">
+          <label className="block text-xs tracking-[0.18em] uppercase text-muted">
+            Filtrar por día
+            <select
+              className="mt-1 w-full border border-line bg-chalk px-3 py-2 text-sm text-ink normal-case tracking-normal"
+              value={filterDayId}
+              onChange={(e) => setFilterDayId(e.target.value)}
+            >
+              <option value="">Todos los días</option>
+              {days.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.label || d.day_date}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-xs tracking-[0.18em] uppercase text-muted">
+            Buscar
+            <input
+              className="mt-1 w-full border border-line bg-chalk px-3 py-2 text-sm text-ink normal-case tracking-normal"
+              placeholder="Nombre, altura…"
+              value={filterQuery}
+              onChange={(e) => setFilterQuery(e.target.value)}
+            />
+          </label>
+        </div>
+
         <form
           onSubmit={createClass}
-          className="mt-4 grid gap-2 md:grid-cols-[1fr_1fr_120px_auto]"
+          className="mt-3 grid gap-2 md:grid-cols-[1fr_1fr_120px_auto]"
         >
           <select
             className="border border-line bg-chalk px-3 py-2"
-            value={selectedDayId}
-            onChange={(e) => setDayId(e.target.value)}
+            value={selectedAddDayId}
+            onChange={(e) => setAddDayId(e.target.value)}
+            required
           >
             {days.map((d) => (
               <option key={d.id} value={d.id}>
@@ -456,10 +518,7 @@ export default function ShowDetailPage() {
         </form>
 
         <ul className="mt-6 space-y-6">
-          {classes
-            .slice()
-            .sort((a, b) => a.sort_order - b.sort_order)
-            .map((c) => {
+          {filteredClasses.map((c) => {
               const day = days.find((d) => d.id === c.show_day_id);
               const classEntries = entriesByClass[c.id] || [];
               const editing = editingClassId === c.id;
@@ -610,6 +669,11 @@ export default function ShowDetailPage() {
           {classes.length === 0 ? (
             <li className="border border-line px-5 py-8 text-muted">
               No hay pruebas. Añade un día y luego una prueba.
+            </li>
+          ) : filteredClasses.length === 0 ? (
+            <li className="border border-line px-5 py-8 text-muted">
+              Ninguna prueba coincide con el filtro. Prueba “Todos los días” o
+              limpia la búsqueda.
             </li>
           ) : null}
         </ul>
